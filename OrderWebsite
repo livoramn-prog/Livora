@@ -1,0 +1,686 @@
+import React, { useState, useEffect } from 'react';
+import { ShoppingCart, Plus, Minus, Check, ArrowLeft, Package, TrendingUp, Users, DollarSign, Edit2, Trash2, X } from 'lucide-react';
+
+// Mock Data
+const initialProducts = [
+  {
+    id: 1,
+    name: 'Premium Цамц',
+    price: 89000,
+    description: 'Өндөр чанартай, тав тухтай цамц',
+    image: 'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=400&h=400&fit=crop',
+    stock: 12,
+    video: ''
+  },
+  {
+    id: 2,
+    name: 'Спорт Пүүз',
+    price: 120000,
+    description: 'Гүйлт хийхэд тохиромжтой',
+    image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&h=400&fit=crop',
+    stock: 8,
+    video: ''
+  },
+  {
+    id: 3,
+    name: 'Өвлийн Куртка',
+    price: 250000,
+    description: 'Дулаахан, загварлаг куртка',
+    image: 'https://images.unsplash.com/photo-1551028719-00167b16eac5?w=400&h=400&fit=crop',
+    stock: 5,
+    video: ''
+  }
+];
+
+const App = () => {
+  const [page, setPage] = useState('home');
+  const [cart, setCart] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [products, setProducts] = useState(initialProducts);
+  const [formData, setFormData] = useState({ name: '', phone: '', address: '' });
+  const [qrCode, setQrCode] = useState('');
+  const [currentOrder, setCurrentOrder] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminPass, setAdminPass] = useState('');
+  const [editProduct, setEditProduct] = useState(null);
+  const [todayOrders, setTodayOrders] = useState(247);
+
+  // Load from storage
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const productsData = await window.storage.get('products');
+        if (productsData) setProducts(JSON.parse(productsData.value));
+        
+        const ordersData = await window.storage.get('orders');
+        if (ordersData) setOrders(JSON.parse(ordersData.value));
+      } catch (error) {
+        console.log('No stored data found, using defaults');
+      }
+    };
+    loadData();
+  }, []);
+
+  // Save products
+  const saveProducts = async (newProducts) => {
+    setProducts(newProducts);
+    try {
+      await window.storage.set('products', JSON.stringify(newProducts));
+    } catch (error) {
+      console.error('Storage error:', error);
+    }
+  };
+
+  // Save orders
+  const saveOrders = async (newOrders) => {
+    setOrders(newOrders);
+    try {
+      await window.storage.set('orders', JSON.stringify(newOrders));
+    } catch (error) {
+      console.error('Storage error:', error);
+    }
+  };
+
+  const addToCart = (product) => {
+    const existing = cart.find(item => item.id === product.id);
+    if (existing) {
+      setCart(cart.map(item => 
+        item.id === product.id 
+          ? { ...item, quantity: item.quantity + 1 }
+          : item
+      ));
+    } else {
+      setCart([...cart, { ...product, quantity: 1 }]);
+    }
+    setPage('order');
+  };
+
+  const updateQuantity = (id, change) => {
+    setCart(cart.map(item => {
+      if (item.id === id) {
+        const newQty = Math.max(1, item.quantity + change);
+        return { ...item, quantity: newQty };
+      }
+      return item;
+    }).filter(item => item.quantity > 0));
+  };
+
+  const removeFromCart = (id) => {
+    setCart(cart.filter(item => item.id !== id));
+  };
+
+  const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+
+  const handleSubmitOrder = () => {
+    if (!formData.name || !formData.phone || !formData.address) {
+      alert('❌ Бүх талбарыг бөглөнө үү');
+      return;
+    }
+    if (formData.phone.length !== 8) {
+      alert('❌ Утасны дугаар 8 оронтой байх ёстой');
+      return;
+    }
+    
+    const orderNumber = `#${String(orders.length + 1).padStart(5, '0')}`;
+    const newOrder = {
+      orderNumber,
+      customer: formData,
+      items: cart,
+      total: totalAmount,
+      status: 'Pending',
+      date: new Date().toISOString()
+    };
+    
+    setCurrentOrder(newOrder);
+    saveOrders([...orders, newOrder]);
+    setQrCode(`QPAY:${orderNumber}:${totalAmount}`);
+    setPage('payment');
+    setTodayOrders(prev => prev + 1);
+  };
+
+  const handlePaymentConfirm = () => {
+    const updatedOrders = orders.map(order =>
+      order.orderNumber === currentOrder.orderNumber
+        ? { ...order, status: 'Paid' }
+        : order
+    );
+    saveOrders(updatedOrders);
+    setPage('success');
+  };
+
+  const adminLogin = () => {
+    if (adminPass === 'admin123') {
+      setIsAdmin(true);
+      setPage('admin');
+    } else {
+      alert('❌ Нууц үг буруу байна');
+    }
+  };
+
+  const deleteProduct = (id) => {
+    if (confirm('Устгахдаа итгэлтэй байна уу?')) {
+      saveProducts(products.filter(p => p.id !== id));
+    }
+  };
+
+  const saveProduct = () => {
+    if (!editProduct.name || !editProduct.price) {
+      alert('❌ Нэр, үнэ оруулна уу');
+      return;
+    }
+    
+    if (editProduct.id) {
+      saveProducts(products.map(p => p.id === editProduct.id ? editProduct : p));
+    } else {
+      const newProduct = { ...editProduct, id: Date.now(), stock: editProduct.stock || 0 };
+      saveProducts([...products, newProduct]);
+    }
+    setEditProduct(null);
+  };
+
+  const updateOrderStatus = (orderNumber, newStatus) => {
+    const updatedOrders = orders.map(order =>
+      order.orderNumber === orderNumber
+        ? { ...order, status: newStatus }
+        : order
+    );
+    saveOrders(updatedOrders);
+  };
+
+  // HOME PAGE
+  if (page === 'home') {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        {/* Header */}
+        <div className="bg-blue-600 text-white p-4 sticky top-0 z-10 shadow-lg">
+          <div className="max-w-4xl mx-auto flex justify-between items-center">
+            <h1 className="text-2xl font-bold">ShopMN</h1>
+            <button 
+              onClick={() => setPage('admin-login')}
+              className="text-sm opacity-75 hover:opacity-100"
+            >
+              Админ
+            </button>
+          </div>
+        </div>
+
+        {/* Hero */}
+        <div className="bg-gradient-to-r from-blue-600 to-blue-800 text-white p-8 text-center">
+          <h2 className="text-3xl font-bold mb-2">Монголд хамгийн хурдан хүргэлт</h2>
+          <p className="text-lg mb-4">Өнөөдөр захиалаад маргааш авна</p>
+          <div className="flex justify-center gap-2 text-sm">
+            <span>🔥 Өнөөдөр {todayOrders} хүн захиалсан</span>
+          </div>
+        </div>
+
+        {/* Trust Badges */}
+        <div className="max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-4 p-4 -mt-6">
+          {['✅ QR төлбөр', '🚚 Үнэгүй хүргэлт', '⭐ 5000+ хэрэглэгч', '🔒 Найдвартай'].map(badge => (
+            <div key={badge} className="bg-white p-3 rounded-lg shadow text-center text-sm font-medium">
+              {badge}
+            </div>
+          ))}
+        </div>
+
+        {/* Products */}
+        <div className="max-w-4xl mx-auto p-4">
+          <h3 className="text-2xl font-bold mb-4">📦 Бараа</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {products.map(product => (
+              <div key={product.id} className="bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition">
+                <img src={product.image} alt={product.name} className="w-full h-48 object-cover" />
+                <div className="p-4">
+                  <h4 className="font-bold text-lg mb-1">{product.name}</h4>
+                  <p className="text-gray-600 text-sm mb-2">{product.description}</p>
+                  <div className="flex justify-between items-center mb-3">
+                    <span className="text-2xl font-bold text-blue-600">
+                      {product.price.toLocaleString()}₮
+                    </span>
+                    <span className="text-xs text-orange-600 font-medium">
+                      {product.stock} ширхэг үлдсэн
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => addToCart(product)}
+                    className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 rounded-lg transition"
+                  >
+                    Захиалах
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ORDER PAGE
+  if (page === 'order') {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <div className="bg-blue-600 text-white p-4 flex items-center gap-3">
+          <button onClick={() => setPage('home')}><ArrowLeft size={24} /></button>
+          <h2 className="text-xl font-bold">Таны захиалга</h2>
+        </div>
+
+        <div className="max-w-2xl mx-auto p-4">
+          <div className="bg-white rounded-lg shadow-lg p-4 mb-4">
+            <h3 className="font-bold text-lg mb-3">📦 Сонгосон бараа:</h3>
+            {cart.map(item => (
+              <div key={item.id} className="flex gap-3 mb-3 pb-3 border-b last:border-0">
+                <img src={item.image} alt={item.name} className="w-20 h-20 object-cover rounded" />
+                <div className="flex-1">
+                  <h4 className="font-bold">{item.name}</h4>
+                  <div className="flex items-center gap-2 mt-1">
+                    <button onClick={() => updateQuantity(item.id, -1)} className="bg-gray-200 p-1 rounded">
+                      <Minus size={16} />
+                    </button>
+                    <span className="font-bold">{item.quantity}</span>
+                    <button onClick={() => updateQuantity(item.id, 1)} className="bg-gray-200 p-1 rounded">
+                      <Plus size={16} />
+                    </button>
+                    <button onClick={() => removeFromCart(item.id)} className="ml-auto text-red-500">
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="font-bold">{(item.price * item.quantity).toLocaleString()}₮</span>
+                </div>
+              </div>
+            ))}
+
+            <div className="bg-blue-50 p-4 rounded-lg mt-4">
+              <div className="flex justify-between mb-2">
+                <span>Нийт дүн:</span>
+                <span className="font-bold">{totalAmount.toLocaleString()}₮</span>
+              </div>
+              <div className="flex justify-between mb-2">
+                <span>Хүргэлт:</span>
+                <span className="font-bold text-green-600">ҮНЭГҮЙ</span>
+              </div>
+              <div className="border-t pt-2 flex justify-between text-xl">
+                <span className="font-bold">ТӨЛӨХ ДҮН:</span>
+                <span className="font-bold text-blue-600">{totalAmount.toLocaleString()}₮</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-lg shadow-lg p-4">
+            <h3 className="font-bold text-lg mb-3">📝 Таны мэдээлэл:</h3>
+            <input
+              type="text"
+              placeholder="Нэр"
+              value={formData.name}
+              onChange={(e) => setFormData({...formData, name: e.target.value})}
+              className="w-full p-3 border rounded-lg mb-3 text-lg"
+            />
+            <input
+              type="tel"
+              placeholder="Утасны дугаар (8 орон)"
+              value={formData.phone}
+              onChange={(e) => setFormData({...formData, phone: e.target.value.replace(/\D/g, '').slice(0, 8)})}
+              className="w-full p-3 border rounded-lg mb-3 text-lg"
+            />
+            <textarea
+              placeholder="Хүргэлтийн хаяг"
+              value={formData.address}
+              onChange={(e) => setFormData({...formData, address: e.target.value})}
+              className="w-full p-3 border rounded-lg mb-4 text-lg h-24"
+            />
+            
+            <div className="flex items-center gap-2 mb-4 text-sm">
+              <input type="checkbox" checked readOnly className="w-4 h-4" />
+              <span>QPay-аар төлнө</span>
+            </div>
+
+            <button
+              onClick={handleSubmitOrder}
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-lg text-lg transition"
+            >
+              🔵 Захиалга батлах
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // PAYMENT PAGE
+  if (page === 'payment') {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-lg shadow-lg p-6 max-w-md w-full text-center">
+          <h2 className="text-2xl font-bold mb-4">💳 Төлбөр төлөх</h2>
+          <div className="text-3xl font-bold text-blue-600 mb-6">
+            {totalAmount.toLocaleString()}₮
+          </div>
+          
+          <div className="bg-gray-100 p-8 rounded-lg mb-4">
+            <div className="text-6xl mb-2">📱</div>
+            <div className="text-xs text-gray-600 font-mono">{qrCode}</div>
+          </div>
+
+          <p className="text-sm text-gray-600 mb-6">
+            QPay, Most Money, Хаан Банк, Голомт Банк аппликейшнээр дээрх QR кодыг уншуулж төлнө үү
+          </p>
+
+          <div className="text-sm text-orange-600 mb-4">⏱ Хүлээгдэж байна...</div>
+
+          <button
+            onClick={handlePaymentConfirm}
+            className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-lg transition"
+          >
+            ✅ Төлбөр төлсөн
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // SUCCESS PAGE
+  if (page === 'success') {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-lg shadow-lg p-8 max-w-md w-full text-center">
+          <div className="text-6xl mb-4">✅</div>
+          <h2 className="text-2xl font-bold mb-4">Захиалга амжилттай!</h2>
+          
+          <div className="bg-blue-50 p-4 rounded-lg mb-6 text-left">
+            <div className="mb-2"><strong>Захиалгын дугаар:</strong> {currentOrder?.orderNumber}</div>
+            <div className="mb-2"><strong>Төлбөрийн дүн:</strong> {currentOrder?.total.toLocaleString()}₮</div>
+            <div><strong>Хүргэх хаяг:</strong> {currentOrder?.customer.address}</div>
+          </div>
+
+          <p className="text-gray-600 mb-6">
+            📞 Бид танд 10 минутын дотор холбогдох болно
+          </p>
+
+          <button
+            onClick={() => {
+              setPage('home');
+              setCart([]);
+              setFormData({ name: '', phone: '', address: '' });
+            }}
+            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg transition"
+          >
+            🏠 Нүүр хуудас руу буцах
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ADMIN LOGIN
+  if (page === 'admin-login') {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-lg shadow-lg p-8 max-w-md w-full">
+          <h2 className="text-2xl font-bold mb-6 text-center">🔐 Админ нэвтрэх</h2>
+          <input
+            type="password"
+            placeholder="Нууц үг"
+            value={adminPass}
+            onChange={(e) => setAdminPass(e.target.value)}
+            className="w-full p-3 border rounded-lg mb-4"
+            onKeyPress={(e) => e.key === 'Enter' && adminLogin()}
+          />
+          <button
+            onClick={adminLogin}
+            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg mb-2"
+          >
+            Нэвтрэх
+          </button>
+          <button
+            onClick={() => setPage('home')}
+            className="w-full bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-3 rounded-lg"
+          >
+            Буцах
+          </button>
+          <p className="text-xs text-gray-500 text-center mt-4">Нууц үг: admin123</p>
+        </div>
+      </div>
+    );
+  }
+
+  // ADMIN DASHBOARD
+  if (page === 'admin' && isAdmin) {
+    const pendingOrders = orders.filter(o => o.status === 'Pending').length;
+    const paidOrders = orders.filter(o => o.status === 'Paid').length;
+    const totalSales = orders.filter(o => o.status === 'Paid').reduce((sum, o) => sum + o.total, 0);
+
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <div className="bg-blue-600 text-white p-4">
+          <div className="max-w-6xl mx-auto flex justify-between items-center">
+            <h1 className="text-2xl font-bold">📊 Админ Dashboard</h1>
+            <button onClick={() => { setIsAdmin(false); setPage('home'); }} className="bg-blue-700 px-4 py-2 rounded">
+              Гарах
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-6xl mx-auto p-4">
+          {/* Stats */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div className="bg-white p-4 rounded-lg shadow">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-gray-600 text-sm">Нийт захиалга</div>
+                  <div className="text-2xl font-bold">{orders.length}</div>
+                </div>
+                <Package size={32} className="text-blue-600" />
+              </div>
+            </div>
+            <div className="bg-white p-4 rounded-lg shadow">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-gray-600 text-sm">Pending</div>
+                  <div className="text-2xl font-bold text-orange-600">{pendingOrders}</div>
+                </div>
+                <TrendingUp size={32} className="text-orange-600" />
+              </div>
+            </div>
+            <div className="bg-white p-4 rounded-lg shadow">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-gray-600 text-sm">Төлбөр төлсөн</div>
+                  <div className="text-2xl font-bold text-green-600">{paidOrders}</div>
+                </div>
+                <Check size={32} className="text-green-600" />
+              </div>
+            </div>
+            <div className="bg-white p-4 rounded-lg shadow">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-gray-600 text-sm">Нийт борлуулалт</div>
+                  <div className="text-xl font-bold">{totalSales.toLocaleString()}₮</div>
+                </div>
+                <DollarSign size={32} className="text-green-600" />
+              </div>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="bg-white rounded-lg shadow mb-4">
+            <div className="flex border-b">
+              <button
+                onClick={() => setPage('admin')}
+                className="px-6 py-3 font-medium border-b-2 border-blue-600 text-blue-600"
+              >
+                Захиалга
+              </button>
+              <button
+                onClick={() => setPage('admin-products')}
+                className="px-6 py-3 font-medium text-gray-600 hover:text-blue-600"
+              >
+                Бараа
+              </button>
+            </div>
+          </div>
+
+          {/* Orders */}
+          <div className="bg-white rounded-lg shadow">
+            <div className="p-4 border-b">
+              <h3 className="font-bold text-lg">📋 Захиалгууд</h3>
+            </div>
+            <div className="divide-y max-h-96 overflow-y-auto">
+              {orders.slice().reverse().map(order => (
+                <div key={order.orderNumber} className="p-4 hover:bg-gray-50">
+                  <div className="flex justify-between items-start mb-2">
+                    <div>
+                      <div className="font-bold">{order.orderNumber}</div>
+                      <div className="text-sm text-gray-600">
+                        {order.customer.name} - {order.customer.phone}
+                      </div>
+                      <div className="text-sm text-gray-600">{order.customer.address}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-bold">{order.total.toLocaleString()}₮</div>
+                      <select
+                        value={order.status}
+                        onChange={(e) => updateOrderStatus(order.orderNumber, e.target.value)}
+                        className={`mt-1 px-3 py-1 rounded text-sm font-medium ${
+                          order.status === 'Pending' ? 'bg-orange-100 text-orange-800' :
+                          order.status === 'Paid' ? 'bg-blue-100 text-blue-800' :
+                          'bg-green-100 text-green-800'
+                        }`}
+                      >
+                        <option value="Pending">Pending</option>
+                        <option value="Paid">Paid</option>
+                        <option value="Delivered">Delivered</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="text-sm text-gray-600">
+                    {order.items.map(item => `${item.name} x${item.quantity}`).join(', ')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ADMIN PRODUCTS
+  if (page === 'admin-products' && isAdmin) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <div className="bg-blue-600 text-white p-4">
+          <div className="max-w-6xl mx-auto flex justify-between items-center">
+            <h1 className="text-2xl font-bold">📦 Бараа удирдах</h1>
+            <button onClick={() => setPage('admin')} className="bg-blue-700 px-4 py-2 rounded">
+              Буцах
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-6xl mx-auto p-4">
+          <button
+            onClick={() => setEditProduct({ name: '', price: 0, description: '', image: '', stock: 0 })}
+            className="mb-4 bg-green-600 hover:bg-green-700 text-white font-bold px-6 py-3 rounded-lg"
+          >
+            + Бараа нэмэх
+          </button>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {products.map(product => (
+              <div key={product.id} className="bg-white rounded-lg shadow p-4">
+                <img src={product.image} alt={product.name} className="w-full h-40 object-cover rounded mb-3" />
+                <h4 className="font-bold mb-1">{product.name}</h4>
+                <p className="text-sm text-gray-600 mb-2">{product.description}</p>
+                <div className="flex justify-between items-center mb-3">
+                  <span className="font-bold text-lg">{product.price.toLocaleString()}₮</span>
+                  <span className="text-sm">Stock: {product.stock}</span>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setEditProduct(product)}
+                    className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded flex items-center justify-center gap-2"
+                  >
+                    <Edit2 size={16} /> Засах
+                  </button>
+                  <button
+                    onClick={() => deleteProduct(product.id)}
+                    className="flex-1 bg-red-600 hover:bg-red-700 text-white py-2 rounded flex items-center justify-center gap-2"
+                  >
+                    <Trash2 size={16} /> Устгах
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Edit Modal */}
+        {editProduct && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-lg shadow-xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-xl font-bold">{editProduct.id ? 'Бараа засах' : 'Бараа нэмэх'}</h3>
+                <button onClick={() => setEditProduct(null)}><X size={24} /></button>
+              </div>
+              
+              <input
+                type="text"
+                placeholder="Барааны нэр"
+                value={editProduct.name}
+                onChange={(e) => setEditProduct({...editProduct, name: e.target.value})}
+                className="w-full p-3 border rounded-lg mb-3"
+              />
+              <input
+                type="number"
+                placeholder="Үнэ"
+                value={editProduct.price}
+                onChange={(e) => setEditProduct({...editProduct, price: parseInt(e.target.value) || 0})}
+                className="w-full p-3 border rounded-lg mb-3"
+              />
+              <textarea
+                placeholder="Тайлбар"
+                value={editProduct.description}
+                onChange={(e) => setEditProduct({...editProduct, description: e.target.value})}
+                className="w-full p-3 border rounded-lg mb-3 h-20"
+              />
+              <input
+                type="text"
+                placeholder="Зургийн URL"
+                value={editProduct.image}
+                onChange={(e) => setEditProduct({...editProduct, image: e.target.value})}
+                className="w-full p-3 border rounded-lg mb-3"
+              />
+              <input
+                type="number"
+                placeholder="Stock тоо"
+                value={editProduct.stock}
+                onChange={(e) => setEditProduct({...editProduct, stock: parseInt(e.target.value) || 0})}
+                className="w-full p-3 border rounded-lg mb-4"
+              />
+              
+              <div className="flex gap-2">
+                <button
+                  onClick={saveProduct}
+                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg"
+                >
+                  Хадгалах
+                </button>
+                <button
+                  onClick={() => setEditProduct(null)}
+                  className="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-3 rounded-lg"
+                >
+                  Болих
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return null;
+};
+
+export default App;
